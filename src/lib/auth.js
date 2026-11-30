@@ -43,11 +43,17 @@ export async function logout() {
 function mapAuthError(error) {
   if (!error) return 'invalid_credentials'
   const msg = (error.message || '').toLowerCase()
+  const code = (error.code || '').toLowerCase()
+  if (code.includes('rate_limit') || msg.includes('rate limit') || msg.includes('too many requests')) {
+    return 'rate_limited'
+  }
+  if (code.includes('email_not_authorized') || msg.includes('email address not authorized')) {
+    return 'email_not_authorized'
+  }
   if (msg.includes('invalid login') || msg.includes('invalid credentials')) {
     return 'invalid_credentials'
   }
   if (msg.includes('email')) return 'invalid_email'
-  if (msg.includes('rate')) return 'rate_limited'
   return 'default'
 }
 

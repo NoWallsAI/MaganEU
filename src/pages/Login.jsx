@@ -1,6 +1,5 @@
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { login, sendPasswordReset } from '../lib/auth'
 
 export default function Login() {
@@ -27,7 +26,9 @@ export default function Login() {
     const result = await sendPasswordReset(address)
     setBusy(false)
     if (result.success) setNotice('If an account exists for that email, a password setup link is on its way.')
-    else setError('Could not send the reset email. Check the Supabase redirect URL settings and try again.')
+    else if (result.error === 'rate_limited') setError('Supabase has temporarily limited email sending. Try again later, or configure custom SMTP in Supabase.')
+    else if (result.error === 'email_not_authorized') setError('Supabase’s default email service only sends to project team addresses. Configure custom SMTP to send to other addresses.')
+    else setError('Could not send the reset email. Check Supabase Auth email and redirect settings.')
   }
 
   return <main className="login-screen"><form className="login-card" onSubmit={submit}>
