@@ -78,16 +78,23 @@ function fmtDate(value, options = { dateStyle: 'medium', timeStyle: 'short' }) {
   catch { return '—' }
 }
 
-function Metric({ icon: Icon, label, value, change, tone = 'blue' }) {
+function Metric({ icon: Icon, label, value, change, tone = 'blue', trend = [] }) {
+  const hasTrend = trend.some(point => point > 0)
+  const maxTrend = Math.max(...trend, 0)
+  const points = hasTrend ? trend.map(point => Math.round(point / maxTrend * 86)) : [12, 18, 26, 31, 43, 58, 72]
   return <article className={`clinic-metric metric-${tone}`}>
     <div className="metric-top"><span className="metric-icon"><Icon size={17} /></span><span className="metric-label">{label}</span></div>
     <strong>{value}</strong>
-    <small>{change}</small>
+    <div className={`metric-trend${hasTrend ? '' : ' is-empty'}`} aria-label={hasTrend ? 'Cumulative activity over the last seven days' : 'Trend will appear as records arrive'} title={hasTrend ? '7-day activity trend' : 'Trend will appear as records arrive'}>
+      {points.map((point, index) => <i key={index} style={{ height: `${Math.max(10, point)}%` }} />)}
+    </div>
+    <small>{value === '—' ? 'No records yet' : change}</small>
   </article>
 }
 
 export function DashboardPage() {
   const [counts, setCounts] = useState({ contacts: '—', appointments: '—', tickets: '—', conversations: '—' })
+  const [trends, setTrends] = useState({ contacts: [], appointments: [], tickets: [], conversations: [] })
   const [failed, setFailed] = useState(false)
   const recent = useRows(() => supabase.from('interaction_events')
     .select('id,event_type,channel,occurred_at,contacts(first_name,last_name)')
@@ -97,19 +104,41 @@ export function DashboardPage() {
     let active = true
     async function loadCounts() {
       const now = new Date().toISOString()
+      const rangeStart = new Date()
+      rangeStart.setUTCHours(0, 0, 0, 0)
+      rangeStart.setUTCDate(rangeStart.getUTCDate() - 6)
+      const trendStart = rangeStart.toISOString()
       const results = await Promise.all([
         supabase.from('contacts').select('id', { count: 'exact', head: true }).is('archived_at', null),
         supabase.from('appointments').select('id', { count: 'exact', head: true }).gte('starts_at', now).in('status', ['scheduled', 'confirmed']),
         supabase.from('tickets').select('id', { count: 'exact', head: true }).in('status', ['open', 'in_progress', 'waiting']),
         supabase.from('conversations').select('id', { count: 'exact', head: true }).gte('started_at', new Date(Date.now() - 7 * 86400000).toISOString()),
+        supabase.from('contacts').select('created_at').gte('created_at', trendStart).is('archived_at', null),
+        supabase.from('appointments').select('created_at').gte('created_at', trendStart),
+        supabase.from('tickets').select('created_at').gte('created_at', trendStart),
+        supabase.from('conversations').select('started_at').gte('started_at', trendStart),
       ])
       if (!active) return
       if (results.some(result => result.error)) setFailed(true)
+      const toCumulative = (rows, field) => {
+        const daily = Array(7).fill(0)
+        for (const row of rows || []) {
+          const day = Math.floor((new Date(row[field]).setUTCHours(0, 0, 0, 0) - rangeStart.getTime()) / 86400000)
+          if (day >= 0 && day < 7) daily[day] += 1
+        }
+        return daily.map((_, index) => daily.slice(0, index + 1).reduce((sum, count) => sum + count, 0))
+      }
       setCounts({
-        contacts: String(results[0].count ?? 0),
-        appointments: String(results[1].count ?? 0),
-        tickets: String(results[2].count ?? 0),
-        conversations: String(results[3].count ?? 0),
+        contacts: results[0].count ? String(results[0].count) : '—',
+        appointments: results[1].count ? String(results[1].count) : '—',
+        tickets: results[2].count ? String(results[2].count) : '—',
+        conversations: results[3].count ? String(results[3].count) : '—',
+      })
+      setTrends({
+        contacts: toCumulative(results[4].data, 'created_at'),
+        appointments: toCumulative(results[5].data, 'created_at'),
+        tickets: toCumulative(results[6].data, 'created_at'),
+        conversations: toCumulative(results[7].data, 'started_at'),
       })
     }
     loadCounts()
@@ -120,10 +149,10 @@ export function DashboardPage() {
     <PageTitle eyebrow="OVERVIEW · EASTERN TIME" title="Good morning" detail="Your front office at a glance." action={<Pill tone="green"><ShieldCheck size={13} /> Staff workspace</Pill>} />
     {failed && <ErrorBox />}
     <div className="clinic-metrics">
-      <Metric icon={Users} label="Active contacts" value={counts.contacts} change="In your clinic directory" tone="blue" />
-      <Metric icon={CalendarDays} label="Upcoming visits" value={counts.appointments} change="Scheduled or confirmed" tone="violet" />
-      <Metric icon={FileText} label="Open tickets" value={counts.tickets} change="Need staff follow-up" tone="amber" />
-      <Metric icon={Activity} label="Conversations" value={counts.conversations} change="Last 7 days" tone="green" />
+      <Metric icon={Users} label="Active contacts" value={counts.contacts} change="In your clinic directory" tone="blue" trend={trends.contacts} />
+      <Metric icon={CalendarDays} label="Upcoming visits" value={counts.appointments} change="Scheduled or confirmed" tone="violet" trend={trends.appointments} />
+      <Metric icon={FileText} label="Open tickets" value={counts.tickets} change="Need staff follow-up" tone="amber" trend={trends.tickets} />
+      <Metric icon={Activity} label="Conversations" value={counts.conversations} change="Last 7 days" tone="green" trend={trends.conversations} />
     </div>
     <div className="clinic-grid-two">
       <article className={panel}>
