@@ -22,6 +22,19 @@ export async function login(email, password /*, remember */) {
   return { success: true }
 }
 
+export async function sendPasswordReset(email) {
+  if (isPreviewMode) return { success: false, error: 'supabase_not_configured' }
+  const redirectTo = `${window.location.origin}/reset-password`
+  const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo })
+  return error ? { success: false, error: mapAuthError(error) } : { success: true }
+}
+
+export async function updatePassword(password) {
+  if (isPreviewMode) return { success: false, error: 'supabase_not_configured' }
+  const { error } = await supabase.auth.updateUser({ password })
+  return error ? { success: false, error: mapAuthError(error) } : { success: true }
+}
+
 export async function logout() {
   if (isPreviewMode) return
   await supabase.auth.signOut()
