@@ -3,8 +3,13 @@ import Sidebar from './Sidebar'
 import Header from './Header'
 
 export default function AppLayout() {
-  return <div className="app-shell clinic-shell">
+  return <div className="dashboard-shell clinic-shell">
     <Sidebar />
-    <div className="clinic-main"><Header /><main className="clinic-content"><Outlet /></main></div>
+    <div className="clinic-main app-content">
+      <div className="dashboard-content-wrap">
+        <Header />
+        <main className="clinic-content"><Outlet /></main>
+      </div>
+    </div>
   </div>
 }

@@ -14,9 +14,9 @@ The Supabase URL is the `MaganEU-Production` project (`haxejnlatqibofuthktz`). O
 
 Connect this folder as the site base directory. Build command: `npm run build`. Publish directory: `dist`. Set the three variables from `.env.example` in the site's environment settings and trigger a new deploy. `netlify.toml` supplies the SPA route fallback.
 
-## PHI / HIPAA gate
+## Demo data and PHI / HIPAA
 
-Do not enter or transmit real patient information until the required BAA is executed with every vendor handling PHI, required HIPAA service tiers and settings are active, the project location decision is resolved, and the clinic's privacy/security owner approves the workflow. Supabase stores patient identifying fields in normal columns and clinical text in encrypted columns; encryption does not replace a BAA. Browser variables are public by design and must contain no server secrets.
+This prototype can be developed and demonstrated without a BAA when it uses fabricated data only and does not call real patients. Do not enter or transmit real patient information until a BAA is in effect with every vendor handling PHI, required HIPAA service tiers and settings are active, and the clinic's privacy/security owner approves the workflow. Supabase stores patient identifying fields in normal columns and clinical text in encrypted columns; encryption does not replace a BAA. Browser variables are public by design and must contain no server secrets.
 
 ## Current boundaries
 

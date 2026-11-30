@@ -10,10 +10,13 @@ const links = [
 ]
 
 export default function Sidebar() {
-  return <aside className="clinic-sidebar">
-    <div className="clinic-brand"><span className="brand-mark"><ShieldCheck size={20} /></span><div><strong>MaganEU</strong><small>CONTROL CENTER</small></div></div>
-    <div className="clinic-nav-label">WORKSPACE</div>
-    <nav>{links.map(([to, Icon, label]) => <NavLink key={to} to={to} className={({ isActive }) => `clinic-nav-link${isActive ? ' active' : ''}`}><Icon size={17} /><span>{label}</span></NavLink>)}</nav>
-    <button className="clinic-logout" onClick={() => logout()}><LogOut size={16} />Sign out</button>
+  return <aside className="dashboard-sidebar">
+    <div className="clinic-brand"><span className="brand-mark"><ShieldCheck size={20} /></span><div><strong>MaganEU</strong><small>CARE CONTROL CENTER</small></div></div>
+    <div className="clinic-nav-label">CLINIC WORKSPACE</div>
+    <nav>{links.map(([to, Icon, label]) => <NavLink key={to} to={to} end={to === '/contacts'} className={({ isActive }) => `sidebar-nav-link${isActive ? ' is-active' : ''}`}><span className="sidebar-nav-content"><Icon size={17} /><span>{label}</span></span></NavLink>)}</nav>
+    <div className="clinic-sidebar-footer">
+      <div className="clinic-secure-status"><span /><div><strong>Secure workspace</strong><small>Staff access active</small></div></div>
+      <button className="clinic-logout" onClick={() => logout()}><LogOut size={16} /><span>Sign out</span></button>
+    </div>
   </aside>
 }
