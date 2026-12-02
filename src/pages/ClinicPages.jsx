@@ -78,6 +78,31 @@ function fmtDate(value, options = { dateStyle: 'medium', timeStyle: 'short' }) {
   catch { return '—' }
 }
 
+const easternDateFormatter = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+})
+
+function easternDateKey(value) {
+  const parts = easternDateFormatter.formatToParts(new Date(value))
+  const values = Object.fromEntries(parts.map(part => [part.type, part.value]))
+  return `${values.year}-${values.month}-${values.day}`
+}
+
+function easternStartDaysAgo(daysAgo = 0) {
+  const todayParts = Object.fromEntries(easternDateFormatter.formatToParts(new Date()).map(part => [part.type, part.value]))
+  const targetDay = new Date(Date.UTC(Number(todayParts.year), Number(todayParts.month) - 1, Number(todayParts.day) - daysAgo))
+  const year = targetDay.getUTCFullYear()
+  const month = targetDay.getUTCMonth() + 1
+  const day = targetDay.getUTCDate()
+  const probe = Date.UTC(year, month - 1, day, 12)
+  const localParts = Object.fromEntries(new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit',
+    hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+  }).formatToParts(new Date(probe)).map(part => [part.type, part.value]))
+  const localAsUtc = Date.UTC(Number(localParts.year), Number(localParts.month) - 1, Number(localParts.day), Number(localParts.hour), Number(localParts.minute), Number(localParts.second))
+  return new Date(Date.UTC(year, month - 1, day) - (localAsUtc - probe))
+}
+
 function Metric({ icon: Icon, label, value, change, tone = 'blue', trend = [] }) {
   const hasTrend = trend.some(point => point > 0)
   const maxTrend = Math.max(...trend, 0)
@@ -93,8 +118,8 @@ function Metric({ icon: Icon, label, value, change, tone = 'blue', trend = [] })
 }
 
 export function DashboardPage() {
-  const [counts, setCounts] = useState({ contacts: '—', appointments: '—', tickets: '—', conversations: '—' })
-  const [trends, setTrends] = useState({ contacts: [], appointments: [], tickets: [], conversations: [] })
+  const [counts, setCounts] = useState({ contacts: '—', appointments: '—', tickets: '—', callsToday: '—', callsWeek: '—', chatsWeek: '—' })
+  const [trends, setTrends] = useState({ contacts: [], appointments: [], tickets: [], calls: [], chats: [] })
   const [failed, setFailed] = useState(false)
   const recent = useRows(() => supabase.from('interaction_events')
     .select('id,event_type,channel,occurred_at,contacts(first_name,last_name)')
@@ -104,45 +129,53 @@ export function DashboardPage() {
     let active = true
     async function loadCounts() {
       const now = new Date().toISOString()
-      const rangeStart = new Date()
-      rangeStart.setUTCHours(0, 0, 0, 0)
-      rangeStart.setUTCDate(rangeStart.getUTCDate() - 6)
+      const rangeStart = easternStartDaysAgo(6)
+      const todayStart = easternStartDaysAgo(0)
       const trendStart = rangeStart.toISOString()
       const results = await Promise.all([
         supabase.from('contacts').select('id', { count: 'exact', head: true }).is('archived_at', null),
         supabase.from('appointments').select('id', { count: 'exact', head: true }).gte('starts_at', now).in('status', ['scheduled', 'confirmed']),
         supabase.from('tickets').select('id', { count: 'exact', head: true }).in('status', ['open', 'in_progress', 'waiting']),
-        supabase.from('conversations').select('id', { count: 'exact', head: true }).gte('started_at', new Date(Date.now() - 7 * 86400000).toISOString()),
+        supabase.from('conversations').select('id', { count: 'exact', head: true }).eq('channel', 'call').gte('started_at', todayStart.toISOString()),
+        supabase.from('conversations').select('id', { count: 'exact', head: true }).eq('channel', 'call').gte('started_at', trendStart),
+        supabase.from('conversations').select('id', { count: 'exact', head: true }).eq('channel', 'chat').gte('started_at', trendStart),
         supabase.from('contacts').select('created_at').gte('created_at', trendStart).is('archived_at', null),
         supabase.from('appointments').select('created_at').gte('created_at', trendStart),
         supabase.from('tickets').select('created_at').gte('created_at', trendStart),
-        supabase.from('conversations').select('started_at').gte('started_at', trendStart),
+        supabase.from('conversations').select('started_at').eq('channel', 'call').gte('started_at', trendStart),
+        supabase.from('conversations').select('started_at').eq('channel', 'chat').gte('started_at', trendStart),
       ])
       if (!active) return
       if (results.some(result => result.error)) setFailed(true)
       const toCumulative = (rows, field) => {
         const daily = Array(7).fill(0)
+        const keys = Array.from({ length: 7 }, (_, index) => easternDateKey(rangeStart.getTime() + index * 86400000))
+        const keyIndexes = new Map(keys.map((key, index) => [key, index]))
         for (const row of rows || []) {
-          const day = Math.floor((new Date(row[field]).setUTCHours(0, 0, 0, 0) - rangeStart.getTime()) / 86400000)
-          if (day >= 0 && day < 7) daily[day] += 1
+          const day = keyIndexes.get(easternDateKey(row[field]))
+          if (day !== undefined) daily[day] += 1
         }
         return daily.map((_, index) => daily.slice(0, index + 1).reduce((sum, count) => sum + count, 0))
       }
       setCounts({
-        contacts: results[0].count ? String(results[0].count) : '—',
-        appointments: results[1].count ? String(results[1].count) : '—',
-        tickets: results[2].count ? String(results[2].count) : '—',
-        conversations: results[3].count ? String(results[3].count) : '—',
+        contacts: results[0].count == null ? '—' : String(results[0].count),
+        appointments: results[1].count == null ? '—' : String(results[1].count),
+        tickets: results[2].count == null ? '—' : String(results[2].count),
+        callsToday: results[3].count == null ? '—' : String(results[3].count),
+        callsWeek: results[4].count == null ? '—' : String(results[4].count),
+        chatsWeek: results[5].count == null ? '—' : String(results[5].count),
       })
       setTrends({
-        contacts: toCumulative(results[4].data, 'created_at'),
-        appointments: toCumulative(results[5].data, 'created_at'),
-        tickets: toCumulative(results[6].data, 'created_at'),
-        conversations: toCumulative(results[7].data, 'started_at'),
+        contacts: toCumulative(results[6].data, 'created_at'),
+        appointments: toCumulative(results[7].data, 'created_at'),
+        tickets: toCumulative(results[8].data, 'created_at'),
+        calls: toCumulative(results[9].data, 'started_at'),
+        chats: toCumulative(results[10].data, 'started_at'),
       })
     }
     loadCounts()
-    return () => { active = false }
+    const timer = window.setInterval(loadCounts, 30000)
+    return () => { active = false; window.clearInterval(timer) }
   }, [])
 
   return <section className="clinic-page">
@@ -152,7 +185,9 @@ export function DashboardPage() {
       <Metric icon={Users} label="Active contacts" value={counts.contacts} change="In your clinic directory" tone="blue" trend={trends.contacts} />
       <Metric icon={CalendarDays} label="Upcoming visits" value={counts.appointments} change="Scheduled or confirmed" tone="violet" trend={trends.appointments} />
       <Metric icon={FileText} label="Open tickets" value={counts.tickets} change="Need staff follow-up" tone="amber" trend={trends.tickets} />
-      <Metric icon={Activity} label="Conversations" value={counts.conversations} change="Last 7 days" tone="green" trend={trends.conversations} />
+      <Metric icon={Activity} label="Calls today" value={counts.callsToday} change="Eastern Time" tone="green" trend={trends.calls} />
+      <Metric icon={Activity} label="Calls" value={counts.callsWeek} change="Last 7 days" tone="blue" trend={trends.calls} />
+      <Metric icon={Activity} label="Chats" value={counts.chatsWeek} change="Last 7 days" tone="violet" trend={trends.chats} />
     </div>
     <div className="clinic-grid-two">
       <article className={panel}>
@@ -316,24 +351,11 @@ export function ConversationsPage({ channel }) {
   const rows = useRows(() => supabase.from('conversations')
     .select('id,contact_id,provider,provider_conversation_id,channel,direction,language,status,started_at,ended_at,contacts(first_name,last_name)')
     .eq('channel', channel).order('started_at', { ascending: false }).limit(100), [channel])
-  const [selected, setSelected] = useState(null)
-  const [transcript, setTranscript] = useState('')
-  const [decrypting, setDecrypting] = useState(false)
-  async function openTranscript(row) {
-    setSelected(row)
-    setTranscript('')
-    setDecrypting(true)
-    const { data, error } = await supabase.functions.invoke('decrypt-conversation', { body: { conversation_id: row.id } })
-    setDecrypting(false)
-    if (error) { toast.error('Secure transcript access is not configured.'); return }
-    setTranscript(data?.transcript || '')
-  }
   return <section className="clinic-page">
-    <PageTitle title={channel === 'call' ? 'Inbound calls' : 'Inbound chat'} detail="Conversation metadata and access to encrypted transcript history." />
-    <div className={panel}>{rows.loading ? <Loading /> : rows.failed ? <ErrorBox /> : !rows.data.length ? <Empty title="No conversations yet" detail="Completed conversations will appear here." /> :
-      <div className="table-scroll"><table className="clinic-table"><thead><tr><th>Contact</th><th>Started</th><th>Language</th><th>Status</th><th>Direction</th><th /></tr></thead><tbody>{rows.data.map(row => <tr key={row.id}><td><Link className="person-link" to={`/contacts/${row.contact_id}`}><strong>{row.contacts ? <FullName first={row.contacts.first_name} last={row.contacts.last_name} /> : 'Contact'}</strong></Link></td><td>{fmtDate(row.started_at)}</td><td><Pill>{(row.language || '—').toUpperCase()}</Pill></td><td><Pill tone={row.status === 'completed' ? 'green' : 'neutral'}>{row.status}</Pill></td><td>{row.direction}</td><td><button className="text-button" onClick={() => openTranscript(row)}>Open transcript</button></td></tr>)}</tbody></table></div>}
+    <PageTitle title={channel === 'call' ? 'Inbound calls' : 'Inbound chat'} detail="Call and chat activity recorded in Supabase. Transcript storage is not enabled yet." />
+    <div className={panel}>{rows.loading ? <Loading /> : rows.failed ? <ErrorBox /> : !rows.data.length ? <Empty title="No conversations yet" detail="New activity appears here after its webhook is connected." /> :
+      <div className="table-scroll"><table className="clinic-table"><thead><tr><th>Contact</th><th>Started</th><th>Language</th><th>Status</th><th>Direction</th><th>Transcript</th></tr></thead><tbody>{rows.data.map(row => <tr key={row.id}><td>{row.contact_id ? <Link className="person-link" to={`/contacts/${row.contact_id}`}><strong>{row.contacts ? <FullName first={row.contacts.first_name} last={row.contacts.last_name} /> : 'Contact'}</strong></Link> : <span>Unlinked caller</span>}</td><td>{fmtDate(row.started_at)}</td><td><Pill>{(row.language || '—').toUpperCase()}</Pill></td><td><Pill tone={row.status === 'completed' ? 'green' : 'neutral'}>{row.status}</Pill></td><td>{row.direction}</td><td><span className="quiet-count">Not stored</span></td></tr>)}</tbody></table></div>}
     </div>
-    {selected && <div className="modal-scrim" onClick={() => setSelected(null)}><div className="clinic-modal transcript-modal" onClick={e => e.stopPropagation()}><div className="modal-header"><div><span className="eyebrow">ENCRYPTED RECORD</span><h2>{selected.contacts ? <FullName first={selected.contacts.first_name} last={selected.contacts.last_name} /> : 'Conversation'}</h2><p>{fmtDate(selected.started_at)} · {selected.channel} · {(selected.language || 'unknown').toUpperCase()}</p></div><button className="icon-link" onClick={() => setSelected(null)}><X size={18} /></button></div>{decrypting ? <Loading label="Requesting secure transcript" /> : transcript ? <pre className="transcript-copy">{transcript}</pre> : <div className="clinic-notice"><ShieldCheck size={15} /> Transcript text is never read from the browser database. Secure decryption must be enabled on the server.</div>}</div></div>}
   </section>
 }
 
