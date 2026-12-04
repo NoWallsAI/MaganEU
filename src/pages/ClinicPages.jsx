@@ -264,7 +264,7 @@ export function DashboardPage() {
           </div>)}</div>}
       </article>
       <article className={panel}>
-        <div className="clinic-card-heading"><div><h2>Next visits</h2><p>Appointments synced from the clinic calendar</p></div><Link to="/appointments" className="text-link">Open calendar <ChevronRight size={14} /></Link></div>
+        <div className="clinic-card-heading"><div><h2>Next visits</h2><p>Upcoming appointments in the clinic calendar</p></div><Link to="/appointments" className="text-link">Open calendar <ChevronRight size={14} /></Link></div>
         <UpcomingVisits compact />
       </article>
     </div>
@@ -348,7 +348,7 @@ export function ContactDetailPage() {
       <article className={panel}><div className="clinic-card-heading"><div><h2>Profile</h2><p>Contact details and preferences</p></div></div><dl className="profile-facts">
         <div><dt>Phone</dt><dd>{p.phone_e164}</dd></div><div><dt>Email</dt><dd>{p.email || '—'}</dd></div><div><dt>Date of birth</dt><dd>{p.date_of_birth || '—'}</dd></div><div><dt>SMS preference</dt><dd><Pill tone={p.sms_consent_status === 'opted_in' ? 'green' : 'neutral'}>{p.sms_consent_status?.replace('_', ' ') || 'unknown'}</Pill></dd></div><div><dt>Last visit</dt><dd>{fmtDate(p.last_visit_at, { dateStyle: 'medium' })}</dd></div>
       </dl><p className="encrypted-note"><ShieldCheck size={14} /> Clinical notes and conversation text are encrypted and opened only through the secure transcript service.</p></article>
-      <article className={panel}><div className="clinic-card-heading"><div><h2>Appointments</h2><p>Synced visit schedule</p></div><Link to="/appointments" className="text-link">View all <ChevronRight size={14} /></Link></div>{appointments.loading ? <Loading /> : appointments.failed ? <ErrorBox /> : appointments.data.length ? <div className="compact-list">{appointments.data.map(item => <div className="compact-row" key={item.id}><CalendarDays size={16} /><span><strong>{fmtDate(item.starts_at)}</strong><small>{item.appointment_type || 'Clinic visit'}</small></span><Pill tone={item.status === 'confirmed' ? 'green' : 'neutral'}>{item.status}</Pill></div>)}</div> : <Empty title="No appointments" detail="Calendar appointments will appear here." />}</article>
+      <article className={panel}><div className="clinic-card-heading"><div><h2>Appointments</h2><p>Clinic visit schedule</p></div><Link to="/appointments" className="text-link">View all <ChevronRight size={14} /></Link></div>{appointments.loading ? <Loading /> : appointments.failed ? <ErrorBox /> : appointments.data.length ? <div className="compact-list">{appointments.data.map(item => <div className="compact-row" key={item.id}><CalendarDays size={16} /><span><strong>{fmtDate(item.starts_at)}</strong><small>{item.appointment_type || 'Clinic visit'}</small></span><Pill tone={item.status === 'confirmed' ? 'green' : 'neutral'}>{item.status}</Pill></div>)}</div> : <Empty title="No appointments" detail="Calendar appointments will appear here." />}</article>
     </div>
     <div className="clinic-grid-two">
       <article className={panel}><div className="clinic-card-heading"><div><h2>Interaction history</h2><p>Most recent first</p></div></div>{events.loading ? <Loading /> : events.failed ? <ErrorBox /> : events.data.length ? <div className="activity-list">{events.data.map(item => <div className="activity-item" key={item.id}><span className="activity-marker"><Activity size={14} /></span><div className="activity-copy"><strong>{item.event_type.replaceAll('_', ' ')}</strong><span>{item.channel}</span></div><time>{fmtDate(item.occurred_at)}</time></div>)}</div> : <Empty title="No events" detail="Calls, messages, calendar updates, and staff actions will be recorded here." />}</article>
@@ -368,48 +368,7 @@ function UpcomingVisits({ compact = false }) {
   return <div className="compact-list">{visits.data.map(item => <div className="compact-row" key={item.id}><CalendarDays size={16} /><span><strong>{item.contacts ? <FullName first={item.contacts.first_name} last={item.contacts.last_name} /> : 'Contact'}</strong><small>{fmtDate(item.starts_at)} · {item.appointment_type || 'Clinic visit'}</small></span><Pill tone={item.status === 'confirmed' ? 'green' : 'neutral'}>{item.status}</Pill></div>)}</div>
 }
 
-export function AppointmentsPage({ outbound = false }) {
-  const [appointments, setAppointments] = useState({ data: [], loading: true, failed: false })
-  const [busyId, setBusyId] = useState(null)
-  const [showForm, setShowForm] = useState(false)
-  const [contacts, setContacts] = useState([])
-  const [integrationReady] = useState(import.meta.env.VITE_CALENDAR_ACTIONS_ENABLED === 'true')
-  async function refresh() {
-    const query = supabase.from('appointments').select('id,contact_id,starts_at,ends_at,status,appointment_type,timezone,google_event_id,contacts(first_name,last_name,phone_e164)')
-      .order('starts_at', { ascending: outbound }).limit(100)
-    if (outbound) query.gte('starts_at', new Date().toISOString()).in('status', ['scheduled','confirmed'])
-    const { data, error } = await query
-    setAppointments({ data: data || [], loading: false, failed: Boolean(error) })
-  }
-  useEffect(() => { refresh() }, [outbound])
-  useEffect(() => { supabase.from('contacts').select('id,first_name,last_name').is('archived_at', null).order('last_name').limit(500).then(({data}) => setContacts(data || [])) }, [])
-
-  async function calendarAction(action, payload, id) {
-    if (!integrationReady) { toast.error('Calendar actions are not connected yet.'); return }
-    setBusyId(id || 'new')
-    const { error } = await supabase.functions.invoke('calendar-action', { body: { action, ...payload } })
-    setBusyId(null)
-    if (error) { toast.error('The calendar action could not be completed.'); return }
-    toast.success(action === 'cancel' ? 'Visit cancelled.' : 'Calendar updated.')
-    setShowForm(false)
-    refresh()
-  }
-
-  async function submit(event) {
-    event.preventDefault()
-    const form = new FormData(event.currentTarget)
-    const start = new Date(String(form.get('starts_at'))).toISOString()
-    const end = new Date(String(form.get('ends_at'))).toISOString()
-    await calendarAction('create', { contact_id: form.get('contact_id'), starts_at: start, ends_at: end, appointment_type: form.get('appointment_type') || 'Clinic visit' })
-  }
-
-  return <section className="clinic-page">
-    <PageTitle title={outbound ? 'Outbound reminders' : 'Appointments'} detail={outbound ? 'Upcoming visits selected for appointment reminders.' : 'Clinic schedule synced with Google Calendar.'} action={<button className="primary-button" onClick={() => setShowForm(true)} disabled={!integrationReady}><Plus size={16} /> New appointment</button>} />
-    {!integrationReady && <div className="clinic-notice"><CircleAlert size={16} /><span>Calendar actions are not connected. The screen is ready; add the protected calendar-action Edge Function and n8n calendar webhook before creating or changing appointments.</span></div>}
-    {appointments.loading ? <Loading /> : appointments.failed ? <ErrorBox /> : appointments.data.length === 0 ? <div className={panel}><Empty title={outbound ? 'No reminder-ready visits' : 'No appointments yet'} detail="Appointments created in the synced clinic calendar will show here." /></div> : <div className={panel}><div className="table-scroll"><table className="clinic-table"><thead><tr><th>Contact</th><th>Date and time</th><th>Visit</th><th>Status</th><th>Calendar reference</th><th /></tr></thead><tbody>{appointments.data.map(row => <tr key={row.id}><td>{row.contacts ? <Link className="person-link" to={`/contacts/${row.contact_id}`}><strong><FullName first={row.contacts.first_name} last={row.contacts.last_name} /></strong></Link> : 'Contact'}</td><td>{fmtDate(row.starts_at)}</td><td>{row.appointment_type || 'Clinic visit'}</td><td><Pill tone={row.status === 'confirmed' ? 'green' : row.status === 'cancelled' ? 'red' : 'neutral'}>{row.status}</Pill></td><td className="mono-cell">{row.google_event_id || 'Pending sync'}</td><td><button className="text-button" disabled={!integrationReady || busyId === row.id || row.status === 'cancelled'} onClick={() => calendarAction('cancel', { appointment_id: row.id }, row.id)}>{busyId === row.id ? 'Working…' : 'Cancel'}</button></td></tr>)}</tbody></table></div></div>}
-    {showForm && <div className="modal-scrim" onClick={() => setShowForm(false)}><form className="clinic-modal" onSubmit={submit} onClick={e => e.stopPropagation()}><div className="modal-header"><div><span className="eyebrow">CALENDAR</span><h2>New appointment</h2></div><button className="icon-link" type="button" onClick={() => setShowForm(false)}><X size={18} /></button></div><div className="form-grid"><label>Contact<select name="contact_id" required defaultValue=""><option value="" disabled>Select a contact</option>{contacts.map(c => <option key={c.id} value={c.id}><FullName first={c.first_name} last={c.last_name} /></option>)}</select></label><label>Visit type<input name="appointment_type" defaultValue="Clinic visit" /></label><label>Start (Eastern local time)<input name="starts_at" type="datetime-local" required /></label><label>End (Eastern local time)<input name="ends_at" type="datetime-local" required /></label></div><div className="modal-actions"><button type="button" className="secondary-button" onClick={() => setShowForm(false)}>Cancel</button><button className="primary-button" disabled={!integrationReady || busyId === 'new'}>{busyId === 'new' ? 'Creating…' : 'Create visit'}</button></div></form></div>}
-  </section>
-}
+export { default as AppointmentsPage } from './VisitCalendar'
 
 export function ConversationsPage({ channel }) {
   const rows = useRows(() => supabase.from('conversations')
