@@ -106,12 +106,12 @@ function easternStartDaysAgo(daysAgo = 0) {
 function Metric({ icon: Icon, label, value, change, tone = 'blue', trend = [] }) {
   const hasTrend = trend.some(point => point > 0)
   const maxTrend = Math.max(...trend, 0)
-  const points = hasTrend ? trend.map(point => Math.round(point / maxTrend * 86)) : [12, 18, 26, 31, 43, 58, 72]
+  const points = hasTrend ? trend.map(point => Math.round(point / maxTrend * 86)) : Array(7).fill(0)
   return <article className={`clinic-metric metric-${tone}`}>
     <div className="metric-top"><span className="metric-icon"><Icon size={17} /></span><span className="metric-label">{label}</span></div>
     <strong>{value}</strong>
     <div className={`metric-trend${hasTrend ? '' : ' is-empty'}`} aria-label={hasTrend ? 'Cumulative activity over the last seven days' : 'Trend will appear as records arrive'} title={hasTrend ? '7-day activity trend' : 'Trend will appear as records arrive'}>
-      {points.map((point, index) => <i key={index} style={{ height: `${Math.max(10, point)}%` }} />)}
+      {points.map((point, index) => <i key={index} style={{ height: `${point}%` }} />)}
     </div>
     <small>{value === '—' ? 'No records yet' : change}</small>
   </article>
@@ -120,6 +120,7 @@ function Metric({ icon: Icon, label, value, change, tone = 'blue', trend = [] })
 export function DashboardPage() {
   const [counts, setCounts] = useState({ contacts: '—', appointments: '—', tickets: '—', callsToday: '—', callsWeek: '—', chatsWeek: '—' })
   const [trends, setTrends] = useState({ contacts: [], appointments: [], tickets: [], calls: [], chats: [] })
+  const [callAnalytics, setCallAnalytics] = useState({ daily: Array(7).fill(0), statuses: { completed: 0, started: 0, failed: 0 }, total: 0 })
   const [failed, setFailed] = useState(false)
   const recent = useRows(() => supabase.from('interaction_events')
     .select('id,event_type,channel,occurred_at,contacts(first_name,last_name)')
@@ -144,12 +145,13 @@ export function DashboardPage() {
         supabase.from('tickets').select('created_at').gte('created_at', trendStart),
         supabase.from('conversations').select('started_at').eq('channel', 'call').gte('started_at', trendStart),
         supabase.from('conversations').select('started_at').eq('channel', 'chat').gte('started_at', trendStart),
+        supabase.from('conversations').select('status,started_at').eq('channel', 'call').gte('started_at', trendStart),
       ])
       if (!active) return
       if (results.some(result => result.error)) setFailed(true)
       const toCumulative = (rows, field) => {
         const daily = Array(7).fill(0)
-        const keys = Array.from({ length: 7 }, (_, index) => easternDateKey(rangeStart.getTime() + index * 86400000))
+        const keys = Array.from({ length: 7 }, (_, index) => easternDateKey(easternStartDaysAgo(6 - index)))
         const keyIndexes = new Map(keys.map((key, index) => [key, index]))
         for (const row of rows || []) {
           const day = keyIndexes.get(easternDateKey(row[field]))
@@ -157,6 +159,17 @@ export function DashboardPage() {
         }
         return daily.map((_, index) => daily.slice(0, index + 1).reduce((sum, count) => sum + count, 0))
       }
+      const callRows = results[11].data || []
+      const dailyCalls = Array(7).fill(0)
+      const dayKeys = Array.from({ length: 7 }, (_, index) => easternDateKey(easternStartDaysAgo(6 - index)))
+      const dayIndexes = new Map(dayKeys.map((key, index) => [key, index]))
+      const statusCounts = { completed: 0, started: 0, failed: 0 }
+      for (const call of callRows) {
+        const index = dayIndexes.get(easternDateKey(call.started_at))
+        if (index !== undefined) dailyCalls[index] += 1
+        if (Object.hasOwn(statusCounts, call.status)) statusCounts[call.status] += 1
+      }
+      setCallAnalytics({ daily: dailyCalls, statuses: statusCounts, total: callRows.length })
       setCounts({
         contacts: results[0].count == null ? '—' : String(results[0].count),
         appointments: results[1].count == null ? '—' : String(results[1].count),
@@ -178,6 +191,11 @@ export function DashboardPage() {
     return () => { active = false; window.clearInterval(timer) }
   }, [])
 
+  const completed = callAnalytics.statuses.completed
+  const completionShare = callAnalytics.total ? 100 * completed / callAnalytics.total : 0
+  const completion = callAnalytics.total ? Math.round(completionShare) : null
+  const peakCalls = Math.max(1, ...callAnalytics.daily)
+
   return <section className="clinic-page">
     <PageTitle eyebrow="OVERVIEW · EASTERN TIME" title="Good morning" detail="Your front office at a glance." action={<Pill tone="green"><ShieldCheck size={13} /> Staff workspace</Pill>} />
     {failed && <ErrorBox />}
@@ -188,6 +206,52 @@ export function DashboardPage() {
       <Metric icon={Activity} label="Calls today" value={counts.callsToday} change="Eastern Time" tone="green" trend={trends.calls} />
       <Metric icon={Activity} label="Calls" value={counts.callsWeek} change="Last 7 days" tone="blue" trend={trends.calls} />
       <Metric icon={Activity} label="Chats" value={counts.chatsWeek} change="Last 7 days" tone="violet" trend={trends.chats} />
+    </div>
+    <div className="clinic-analytics-grid">
+      <article className="clinic-card clinic-analytics-card">
+        <div className="clinic-card-heading"><div><h2>Call activity</h2><p>Calls started over the last seven days</p></div><span className="analytics-total">{callAnalytics.total} calls</span></div>
+        <div className="call-volume-chart" aria-label="Daily calls" role="list">
+          {callAnalytics.daily.map((value, index) => {
+            const day = new Intl.DateTimeFormat('en-US', { timeZone: 'America/New_York', weekday: 'short' }).format(easternStartDaysAgo(6 - index))
+            return <div className="call-volume-column" role="listitem" key={day} aria-label={`${day}: ${value} calls`}>
+              <div className="call-volume-track" aria-hidden="true"><span style={{ height: `${100 * value / peakCalls}%`, animationDelay: `${index * 55}ms` }} /></div>
+              <strong>{value}</strong><small>{index === 6 ? 'Today' : day}</small>
+            </div>
+          })}
+        </div>
+      </article>
+      <article className="clinic-card clinic-analytics-card completion-panel">
+        <div className="clinic-card-heading"><div><h2>Call completion</h2><p>Completed calls over the last seven days</p></div></div>
+        <div className="call-completion-ring" role="img" aria-label={completion === null ? 'No calls recorded' : `${completion}% completed`}>
+          <svg viewBox="0 0 120 120" aria-hidden="true">
+            <defs><linearGradient id="clinic-completion-color" x2="1" y2="1"><stop stopColor="#187fff" /><stop offset="1" stopColor="#13d6de" /></linearGradient></defs>
+            <circle className="ring-track" cx="60" cy="60" r="51" />
+            <circle className="ring-value" cx="60" cy="60" r="51" pathLength="100" style={{ strokeDashoffset: 100 - completionShare, opacity: completed ? 1 : 0 }} />
+          </svg>
+          <div><strong>{completion === null ? '—' : `${completion}%`}</strong><small>of {callAnalytics.total} calls</small></div>
+        </div>
+        <div className="completion-legend"><span>Completed <b>{completed}</b></span><span>Other <b>{callAnalytics.total - completed}</b></span></div>
+      </article>
+      <article className="clinic-card clinic-status-panel">
+        <div className="clinic-card-heading"><div><h2>Call status</h2><p>Last seven days</p></div></div>
+        <div className="call-status-list">
+          {[
+            { key: 'completed', label: 'Completed', tone: 'green' },
+            { key: 'started', label: 'In progress', tone: 'blue' },
+            { key: 'failed', label: 'Failed', tone: 'red' },
+          ].map((item, index) => {
+            const value = callAnalytics.statuses[item.key]
+            const percent = callAnalytics.total ? Math.round(value / callAnalytics.total * 100) : 0
+            return <div className={`call-status-row status-${item.tone}`} key={item.key}>
+              <div className="call-status-label"><span>{item.label}</span><strong>{value}</strong></div>
+              <div className="call-status-track" role="progressbar" aria-label={`${item.label} calls`} aria-valuemin={0} aria-valuemax={callAnalytics.total || 1} aria-valuenow={value} aria-valuetext={`${value} calls, ${percent}%`}>
+                <span style={{ '--status-progress': `${percent}%`, animationDelay: `${index * 90}ms` }} />
+              </div>
+            </div>
+          })}
+        </div>
+
+      </article>
     </div>
     <div className="clinic-grid-two">
       <article className={panel}>
@@ -369,7 +433,12 @@ export function TicketsPage() {
     const { data, error } = await query
     setRows({ data: data || [], loading: false, failed: Boolean(error) })
   }
-  useEffect(() => { refresh() }, [statusFilter])
+  useEffect(() => {
+    refresh()
+    const timer = window.setInterval(refresh, 30000)
+    return () => window.clearInterval(timer)
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusFilter])
   async function changeStatus(id, status) {
     const { error } = await supabase.from('tickets').update({ status, closed_at: status === 'closed' ? new Date().toISOString() : null }).eq('id', id)
     if (error) { toast.error('Ticket could not be updated.'); return }
@@ -377,7 +446,7 @@ export function TicketsPage() {
     refresh()
   }
   return <section className="clinic-page">
-    <PageTitle title="Tickets" detail="Requests that need a member of the clinic team." action={<select className="filter-select" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="open">Open</option><option value="in_progress">In progress</option><option value="waiting">Waiting</option><option value="closed">Closed</option><option value="all">All tickets</option></select>} />
+    <PageTitle title="Tickets" detail="Staff follow-up requests. Call transcripts and medical details are not stored here." action={<select className="filter-select" value={statusFilter} onChange={e => setStatusFilter(e.target.value)}><option value="open">Open</option><option value="in_progress">In progress</option><option value="waiting">Waiting</option><option value="closed">Closed</option><option value="all">All tickets</option></select>} />
     <div className={panel}>{rows.loading ? <Loading /> : rows.failed ? <ErrorBox /> : rows.data.length === 0 ? <Empty title="No tickets in this view" detail="New requests from calls and chat will appear here." /> : <div className="table-scroll"><table className="clinic-table"><thead><tr><th>Contact</th><th>Type</th><th>Priority</th><th>Created</th><th>Status</th><th>Next action</th></tr></thead><tbody>{rows.data.map(ticket => <tr key={ticket.id}><td><Link className="person-link" to={`/contacts/${ticket.contact_id}`}><strong>{ticket.contacts ? <FullName first={ticket.contacts.first_name} last={ticket.contacts.last_name} /> : 'Contact'}</strong></Link></td><td>{ticket.category}</td><td><Pill tone={ticket.priority === 'urgent' || ticket.priority === 'high' ? 'amber' : 'neutral'}>{ticket.priority}</Pill></td><td>{fmtDate(ticket.created_at)}</td><td><Pill tone={ticket.status === 'closed' ? 'green' : 'blue'}>{ticket.status.replace('_', ' ')}</Pill></td><td><select className="inline-select" value={ticket.status} onChange={e => changeStatus(ticket.id, e.target.value)}><option value="open">Open</option><option value="in_progress">In progress</option><option value="waiting">Waiting</option><option value="closed">Close ticket</option></select></td></tr>)}</tbody></table></div>}</div>
   </section>
 }

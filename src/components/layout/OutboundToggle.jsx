@@ -2,33 +2,23 @@ import { useEffect, useState, useCallback } from 'react'
 import { PhoneOutgoing, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { supabase } from '../../lib/supabase'
-import { t, TABLE_PREFIX } from '../../lib/tableName'
-import { useAuth } from '../../context/AuthContext'
+import { t } from '../../lib/tableName'
 
-// Global outbound ON/OFF master switch.
-// State lives in a single-row table (t('outbound_state')) and is kept in sync
-// across every client via Supabase Realtime — multiple users / machines always
-// see the same value.
-//
-// OWN (élesben): ha be van állítva a VITE_N8N_OUTBOUND_TOGGLE_URL env, a kapcsoló
-//   ezen felül logol (t('outbound_toggle_log')) és meghívja az n8n webhookot,
-//   ami az Outbound Trigger workflow-t aktiválja/deaktiválja + emailt küld.
-// FITCALL (demo): nincs env beállítva → csak a state frissül (realtime sync).
+// The n8n endpoint updates the single-row state in Supabase. Realtime keeps
+// every authenticated Dashboard session in sync with that database row.
 const TOGGLE_WEBHOOK = import.meta.env.VITE_N8N_OUTBOUND_TOGGLE_URL
-const TENANT = (TABLE_PREFIX || '').replace(/_$/, '') || 'own'
 
 export default function OutboundToggle() {
-  const { user } = useAuth()
   const [enabled, setEnabled] = useState(null) // null = loading
   const [busy, setBusy] = useState(false)
 
   const load = useCallback(async () => {
     const { data } = await supabase
       .from(t('outbound_state'))
-      .select('enabled')
+      .select('is_enabled')
       .eq('id', 1)
       .single()
-    setEnabled(data?.enabled ?? false)
+    setEnabled(data?.is_enabled ?? false)
   }, [])
 
   useEffect(() => {
@@ -36,7 +26,7 @@ export default function OutboundToggle() {
     const channel = supabase
       .channel('outbound-state-realtime')
       .on('postgres_changes', { event: '*', schema: 'public', table: t('outbound_state') }, (payload) => {
-        if (payload.new && typeof payload.new.enabled === 'boolean') setEnabled(payload.new.enabled)
+        if (payload.new && typeof payload.new.is_enabled === 'boolean') setEnabled(payload.new.is_enabled)
       })
       .subscribe()
     return () => supabase.removeChannel(channel)
@@ -44,49 +34,32 @@ export default function OutboundToggle() {
 
   async function toggle() {
     if (busy || enabled === null) return
+    if (!TOGGLE_WEBHOOK) {
+      toast.error('Outbound toggle endpoint is not configured.')
+      return
+    }
     const next = !enabled
     setBusy(true)
     setEnabled(next) // optimistic; realtime confirms / corrects
 
-    // A bejelentkezett user emailje már memóriában van (AuthContext) — NE hívjunk
-    // supabase.auth.getUser()-t, mert az /auth/v1/user hálózati hívás token-refresh
-    // versenyt okozhat és kidobhatja a usert.
-    const email = user?.email || null
-
-    const { error } = await supabase
-      .from(t('outbound_state'))
-      .update({ enabled: next, updated_by_email: email, updated_at: new Date().toISOString() })
-      .eq('id', 1)
-
-    if (error) {
-      setEnabled(!next) // revert
-      setBusy(false)
-      toast.error('Failed to update outbound state')
-      return
-    }
-
-    // OWN only — audit log + n8n webhook (workflow activate/deactivate + email).
-    if (TOGGLE_WEBHOOK) {
-      supabase.from(t('outbound_toggle_log')).insert({ enabled: next, changed_by_email: email })
-      try {
-        await fetch(TOGGLE_WEBHOOK, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            status: next ? 'Activate' : 'Deactivate',
-            enabled: next,
-            tenant: TENANT,
-            email,
-            changed_at: new Date().toISOString(),
-          }),
-        })
-      } catch (_) {
-        // webhook best-effort — a state már mentve van
+    try {
+      const response = await fetch(TOGGLE_WEBHOOK, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
+        body: new URLSearchParams({ enabled: String(next) }),
+      })
+      const result = await response.json()
+      if (!response.ok || result?.ok !== true || typeof result?.is_enabled !== 'boolean') {
+        throw new Error('Outbound state update was rejected.')
       }
+      setEnabled(result.is_enabled)
+      toast.success(result.is_enabled ? 'Outbound calling ENABLED' : 'Outbound calling DISABLED')
+    } catch (_) {
+      setEnabled(!next)
+      toast.error('Failed to update outbound state')
+    } finally {
+      setBusy(false)
     }
-
-    setBusy(false)
-    toast.success(next ? 'Outbound calling ENABLED' : 'Outbound calling DISABLED')
   }
 
   const loading = enabled === null
@@ -95,7 +68,7 @@ export default function OutboundToggle() {
   return (
     <button
       onClick={toggle}
-      disabled={loading || busy}
+      disabled={loading || busy || !TOGGLE_WEBHOOK}
       title={on ? 'Outbound calling is ON — click to turn OFF' : 'Outbound calling is OFF — click to turn ON'}
       style={{
         width: '100%',
@@ -106,7 +79,7 @@ export default function OutboundToggle() {
         background: on ? 'var(--green-soft)' : 'var(--bg-elevated)',
         color: on ? 'var(--green)' : 'var(--text-secondary)',
         fontSize: 12.5, fontWeight: 600,
-        cursor: loading || busy ? 'default' : 'pointer',
+        cursor: loading || busy || !TOGGLE_WEBHOOK ? 'default' : 'pointer',
         opacity: loading ? 0.6 : 1,
         transition: 'all 0.15s',
       }}
