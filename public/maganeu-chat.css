@@ -1,0 +1,9 @@
+.vfrc-chat,.vfrc-chat--dialog {background:linear-gradient(155deg,#12344a,#101e32 65%,#30232c);color:#eff8ff;font-family:Inter,system-ui,sans-serif}
+.vfrc-header,.vfrc-launcher {background:linear-gradient(120deg,#096790,#126579);color:white}
+.vfrc-assistant-info--title {color:#f2fbff}.vfrc-assistant-info--description,.vfrc-chat--session-time,.vfrc-timestamp {color:#b6cedb}
+.vfrc-system-response .vfrc-message {background:#233e51;color:#eff8ff;border:1px solid #3b586a;border-radius:4px 16px 16px}
+.vfrc-user-response .vfrc-message {background:#096884;color:white;border-radius:16px 4px 16px 16px}
+.vfrc-message a {color:inherit;text-decoration:underline}
+.vfrc-system-response .vfrc-button {border:1px solid #5ccadd;background:#173b4d;color:#dcfaff;border-radius:999px}
+.vf-footer {background:#132438}.vfrc-input {background:#f0f8fc;color:#102334}
+.vfrc-chat :focus-visible {outline:3px solid #68ddea;outline-offset:2px}
