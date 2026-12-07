@@ -3,7 +3,7 @@ import { useAuth } from '../../context/AuthContext'
 import { useTheme } from '../../context/ThemeContext'
 import { MessageCircle, Moon, Sun } from 'lucide-react'
 
-const labels = { '/performance': 'Overview', '/contacts': 'Contacts', '/appointments': 'Appointments', '/outbound': 'Outbound', '/calls': 'Calls', '/chat': 'Chat', '/tickets': 'Tickets', '/knowledge-base': 'Knowledge base' }
+const labels = { '/admin-invites': 'Admin invitations', '/performance': 'Overview', '/contacts': 'Contacts', '/appointments': 'Appointments', '/outbound': 'Outbound', '/calls': 'Calls', '/chat': 'Chat', '/tickets': 'Tickets', '/knowledge-base': 'Knowledge base' }
 
 export default function Header() {
   const { pathname } = useLocation()

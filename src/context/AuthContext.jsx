@@ -14,6 +14,18 @@ const AuthContext = createContext({
 export function AuthProvider({ children }) {
   const [session, setSession] = useState(isPreviewMode ? PREVIEW_SESSION : null)
   const [loading, setLoading] = useState(!isPreviewMode)
+  const [adminProfile, setAdminProfile] = useState(null)
+  const userId = session?.user?.id
+
+  useEffect(() => {
+    if (!userId || isPreviewMode) return
+    let active = true
+    supabase.from('user_profiles').select('role, is_active').eq('id', userId).maybeSingle()
+      .then(({ data, error }) => {
+        if (active) setAdminProfile({ userId, allowed: data?.role === 'admin' && data?.is_active, error: Boolean(error) })
+      })
+    return () => { active = false }
+  }, [userId])
 
   useEffect(() => {
     if (isPreviewMode) return undefined
@@ -38,6 +50,7 @@ export function AuthProvider({ children }) {
   const value = {
     session,
     user: session?.user ?? null,
+    adminAccess: adminProfile && adminProfile.userId === userId ? adminProfile : null,
     loading,
   }
 

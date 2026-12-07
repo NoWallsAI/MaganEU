@@ -5,6 +5,7 @@ import ProtectedRoute from './components/layout/ProtectedRoute'
 import AppLayout from './components/layout/AppLayout'
 import Login from './pages/Login'
 import ResetPassword from './pages/ResetPassword'
+import { AdminInvites, AdminRegistration } from './pages/AdminRegistration'
 import {
   AppointmentsPage,
   ContactDetailPage,
@@ -37,10 +38,12 @@ export default function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<AdminRegistration />} />
           <Route path="/reset-password" element={<ResetPassword />} />
           <Route element={<ProtectedRoute><AppLayout /></ProtectedRoute>}>
             <Route index element={<Navigate to="/performance" replace />} />
             <Route path="/performance" element={<DashboardPage />} />
+            <Route path="/admin-invites" element={<AdminInvites />} />
             <Route path="/contacts" element={<ContactsPage />} />
             <Route path="/contacts/:contactId" element={<ContactDetailPage />} />
             <Route path="/appointments" element={<AppointmentsPage />} />

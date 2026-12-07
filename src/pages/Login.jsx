@@ -39,6 +39,7 @@ export default function Login() {
     {notice && <div className="login-notice" role="status">{notice}</div>}
     <button className="clinic-button" type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</button>
     <button className="login-reset-link" type="button" onClick={requestReset} disabled={busy}>Set or reset your password</button>
+    <Link className="login-back-link" to="/register">Register with an admin invitation</Link>
     <Link className="login-back-link" to="/">Return to the dashboard</Link>
   </form></main>
 }
