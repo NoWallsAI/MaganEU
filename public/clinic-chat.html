@@ -1,16 +1,29 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MaganEU · Clinic chat</title>
-<style>
-*{box-sizing:border-box}body{margin:0;color:#f1f8fb;background:radial-gradient(ellipse at 9% 0%,#174b60,transparent 58%),radial-gradient(ellipse at 100% 100%,#392831,transparent 53%),#101c2c;font:16px/1.5 system-ui,sans-serif;min-height:100svh}main{max-width:760px;margin:auto;padding:clamp(16px,4vw,48px)}header{display:flex;align-items:center;gap:12px;margin-bottom:18px}h1{font-size:clamp(20px,4vw,32px);line-height:1.15;margin:0}header span{font-size:.8rem;color:#a8e8ee}#dialog{height:clamp(390px,74svh,780px);border:1px solid #416073;border-radius:18px;overflow:hidden;background:#142b3c;box-shadow:0 12px 40px #09111c55}#status{padding:1rem}footer{margin-top:12px;font-size:.88rem;color:#bcd1dd}a{color:#82e0ed}
-</style></head>
-<body><main><header><div><span>MaganEU</span><h1>Clinic chat</h1></div></header><section id="dialog" aria-label="Clinic chat"><p id="status" role="status">Connecting to the front desk…</p></section><footer>Appointment or staff follow-up? <a href="tel:+13133855956">Call +1 313 385 5956</a></footer></main>
-<script type="module">
-const dialog=document.querySelector('#dialog'), status=document.querySelector('#status');
-const unavailable=()=>{ status.hidden=false; status.textContent='Chat is currently unavailable. You can reach the virtual front desk by phone below.' };
-const timeout=setTimeout(unavailable,15000);
-try {
-  await import('https://cdn.voiceflow.com/widget-next/bundle.mjs');
-  await window.voiceflow.chat.load({verify:{projectID:'6b155fb28c570bca3304d0f7'},url:'https://general-runtime.voiceflow.com',environmentID:'main',versionVariant:'published',render:{mode:'embedded',target:dialog},assistant:{title:'MaganEU · Clinic chat',stylesheet:new URL('maganeu-chat.css',location.href).href}});
-  status.hidden=true;
-} catch { unavailable() } finally { clearTimeout(timeout) }
-</script></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#102b3a">
+  <title>MaganEU | Clinic chat</title>
+  <script defer src="/clinic-chat-widget.js"></script>
+  <style>
+    * { box-sizing: border-box; }
+    body { margin: 0; min-height: 100svh; display: grid; place-items: center; padding: 24px; color: #f1f8fb; background: radial-gradient(ellipse at top left, #174b60, transparent 62%), #101c2c; font: 16px/1.5 system-ui, sans-serif; }
+    main { text-align: center; }
+    h1 { margin: 0 0 24px; font-size: clamp(1.5rem, 5vw, 2rem); }
+    button { min-height: 48px; padding: 0 24px; border: 0; border-radius: 12px; background: #81e3eb; color: #082833; font: inherit; font-weight: 700; cursor: pointer; }
+    button:hover { background: #abf1f5; }
+    button:focus-visible { outline: 3px solid white; outline-offset: 4px; }
+    [role="status"] { display: block; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>MaganEU</h1>
+    <clinic-chat-launcher>
+      <button type="button" aria-expanded="false">Talk with ai</button>
+      <small role="status"></small>
+    </clinic-chat-launcher>
+  </main>
+</body>
+</html>
